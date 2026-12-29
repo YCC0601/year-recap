@@ -54,6 +54,8 @@ def main():
         at = o.stills
         if at == 'auto':
             D = dict(cover=4, big=5, split=5, months=6, hours=6, days=6, duo=7, roles=6.5, skill=5.2, compare=6.5, persona=5.5, team=7, bars=5.5, arc=7, end=3.6)
+            if r.get('style') == 'mix':
+                D.update(big=4.5, split=4.5, hours=5.5)
             t, l = 0, []
             for s in r['scenes']:
                 d = s.get('seconds') or (2.1 * len(s['items']) if s['type'] == 'moments' else D.get(s['type'], 5))
