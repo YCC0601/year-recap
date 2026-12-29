@@ -1,0 +1,208 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>年度回顧影片</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Noto+Serif+TC:wght@500;900&family=Unbounded:wght@800&family=LXGW+WenKai+TC:wght@700&display=swap">
+<style>
+body{margin:0;background:#111;color:#eee;font:16px/1.6 "Noto Sans TC",sans-serif;display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px}
+canvas{height:min(80vh,960px);border-radius:18px;background:#000}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
+button{font:700 16px "Noto Sans TC",sans-serif;padding:10px 20px;border:0;border-radius:99px;background:#eee;color:#111;cursor:pointer}
+button:disabled{opacity:.4}input{width:320px}
+</style></head><body>
+<canvas id="cv" width="1080" height="1920"></canvas>
+<div class="bar"><button id="play">播放</button><input id="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="時間"><button id="save">存成 mp4</button><span id="msg">載入字型中</span></div>
+<script>
+const R=/*__RECAP__*/null;
+const W=1080,H=1920,FPS=30,X0=84,X1=996,CW=X1-X0,Y0=288,Y1=1632;
+const cv=document.getElementById('cv');let g=cv.getContext('2d',{willReadFrequently:false});
+
+/* ---------- 風格 ---------- */
+// scheme: bg 底色, fg 文字, a/b/c 三個油墨色
+const SANS='"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
+const STYLES={
+ blocks:{name:'大色塊',num:'Unbounded',font:SANS,r:36,tone:0,glass:0,grain:.0,mis:0,series:['#A58BFF','#FF6B35','#C8F031'],
+  s:[['#15111E','#F6F1E7','#A58BFF','#FF6B35','#C8F031'],['#FF6B35','#15111E','#15111E','#F6F1E7','#C8F031'],['#A58BFF','#15111E','#15111E','#F6F1E7','#FF6B35'],['#F6F1E7','#15111E','#FF6B35','#A58BFF','#15111E'],['#C8F031','#15111E','#15111E','#A58BFF','#FF6B35']]},
+ riso:{name:'孔版印刷',num:'Unbounded',font:SANS,r:10,tone:1,glass:0,grain:.5,mis:9,series:['#0078BF','#FF48B0','#FFB511'],
+  s:[['#F4EFE4','#1D2A57','#FF48B0','#0078BF','#FFB511'],['#FFD23F','#1D2A57','#FF48B0','#0078BF','#F4EFE4'],['#FFB3DA','#1D2A57','#0078BF','#FF48B0','#FFB511'],['#A9DCEB','#1D2A57','#FF48B0','#0078BF','#FFB511']]},
+ glass:{name:'半透明科幻',num:'Unbounded',font:SANS,r:44,tone:0,glass:1,grain:.12,mis:0,hud:1,series:['#7DE3FF','#B79CFF','#FF9BD2'],
+  s:[['#070B1C','#EAF4FF','#3E7BFF','#8A5BFF','#17D3C5'],['#0C0920','#EAF4FF','#8A5BFF','#FF5FB0','#3E7BFF'],['#04141C','#EAF4FF','#17D3C5','#3E7BFF','#8A5BFF']]},
+ mix:{name:'大色塊＋孔版＋半透明',num:'Unbounded',font:SANS,r:40,tone:.85,glass:1,grain:.34,mis:7,hud:1,series:['#A58BFF','#FF6B35','#C8F031'],
+  s:[['#15111E','#F6F1E7','#A58BFF','#FF6B35','#C8F031'],['#FF6B35','#15111E','#A58BFF','#F6F1E7','#C8F031'],['#A58BFF','#15111E','#FF6B35','#F6F1E7','#C8F031'],['#F6F1E7','#15111E','#FF6B35','#A58BFF','#C8F031'],['#C8F031','#15111E','#A58BFF','#FF6B35','#F6F1E7']]},
+ journal:{name:'手帳',num:'LXGW WenKai TC',font:'"LXGW WenKai TC","PingFang TC","Microsoft JhengHei",sans-serif',w:700,r:14,tone:0,glass:0,grain:.3,mis:0,lines:1,series:['#C65D3B','#4F7A5B','#D9A441'],
+  s:[['#F8F1E1','#3B2F2A','#E9B7A0','#B9CDB4','#EFD79B'],['#EEF1E4','#3B2F2A','#B9CDB4','#EFD79B','#E9B7A0'],['#FBE9DC','#3B2F2A','#EFD79B','#E9B7A0','#B9CDB4']]},
+ editorial:{name:'雜誌',num:'Noto Serif TC',font:'"Noto Serif TC","Songti TC","PMingLiU",serif',r:0,tone:0,glass:0,grain:0,mis:0,rule:1,series:['#141414','#D7263D','#8C8C8C'],
+  s:[['#FFFFFF','#141414','#D7263D','#E6E6E6','#141414'],['#141414','#FFFFFF','#D7263D','#3A3A3A','#FFFFFF'],['#D7263D','#FFFFFF','#141414','#E2566A','#FFFFFF']]},
+};
+const ST=STYLES[R.style]||STYLES.mix,WT=ST.w||900;
+if(R.colors)ST.series=R.colors;
+const lum=h=>{const n=parseInt(h.slice(1),16);return(.299*(n>>16)+.587*(n>>8&255)+.114*(n&255))/255};
+const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return`rgba(${n>>16},${n>>8&255},${n&255},${a})`};
+
+/* ---------- 時間 ---------- */
+const DUR={cover:4,big:4.5,split:4.5,months:6,hours:5.5,roles:6.5,moments:8,skill:5.2,compare:6.5,persona:5.5,team:7,bars:5.5,end:3.6};
+let acc=0;const SC=R.scenes.map((s,i)=>{const d=s.seconds||(s.type==='moments'?2.1*s.items.length:DUR[s.type]);const o={...s,i,t0:acc,d,sc:ST.s[(s.scheme??i)%ST.s.length]};acc+=d;return o});
+const TOTAL=acc,NF=Math.round(TOTAL*FPS);
+const cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),E=x=>1-Math.pow(1-cl(x),3),B=x=>{x=cl(x);const c=1.4;return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2)};
+const ap=(u,s,l=.42)=>E((u-s)/l);
+function rnd(seed){let a=seed*2654435761>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ---------- 文字 ---------- */
+const NOHEAD='，。、；：？！」』）》〉…·,.;:?!)%則次個';
+const SEG=window.Intl&&Intl.Segmenter?new Intl.Segmenter('zh-Hant',{granularity:'word'}):null;
+// 以詞為單位斷行；開引號黏在後面的詞，標點黏在前面的詞；太長的詞才拆字
+function toks(s){const raw=(s.match(/[A-Za-z0-9.,'’@/+%&-]+ ?|\s|[^A-Za-z0-9\s]+/g)||[]).flatMap(k=>/^[A-Za-z0-9.\s@/+%&-]/.test(k)?[k]:SEG?[...SEG.segment(k)].map(x=>x.segment):[...k]);const o=[];let pre='';for(const k of raw){if(/^[「『（《〈]+$/.test(k)){pre+=k;continue}if(o.length&&!pre&&(NOHEAD.includes(k[0])||k==='的'||k==='了'))o[o.length-1]+=k;else{o.push(pre+k);pre=''}}if(pre)o.push(pre);return o}
+function wrap1(s,mw){const out=[];let l='';for(const k of toks(s)){if(g.measureText(l+k.trimEnd()).width>mw&&l){out.push(l.trim());l=k.trimStart()}else l+=k}if(l.trim())out.push(l.trim());return out}
+function lines(str,mw){const o=[];for(const p of String(str).split('\n')){let a=wrap1(p,mw);if(a.length>1){let lo=mw*.5,hi=mw;for(let i=0;i<9;i++){const m=(lo+hi)/2;const b=wrap1(p,m);if(b.length<=a.length&&b.every(x=>g.measureText(x).width<=mw))hi=m;else lo=m}a=wrap1(p,hi)}o.push(...a)}return o}
+function font(size,o={}){g.font=`${o.w||(o.num?(ST.num==='Unbounded'?800:WT):WT)} ${size}px ${o.num?`"${ST.num}",`:''}${ST.font}`}
+// 回傳用掉的高度。y 是第一行上緣。
+function T(str,x,y,size,o={}){
+ const mw=o.mw||CW;font(size,o);let ls=lines(str,mw),lh=o.lh||(o.num?1.08:1.32);
+ while(o.fit&&(ls.length>o.fit||ls.some(l=>g.measureText(l).width>mw))&&size>30){size-=4;font(size,o);ls=lines(str,mw)}
+ const al=o.al||'left',a=o.a??1;if(a<=0)return ls.length*size*lh;
+ g.save();g.globalAlpha*=a;g.textAlign=al;g.textBaseline='middle';const dy=(1-a)*(o.rise??46);
+ ls.forEach((l,i)=>{const yy=y+size*lh*(i+.5)+dy;
+  if(ST.mis&&size>=60&&o.ink){g.save();g.globalCompositeOperation=lum(o.bg||'#ffffff')>.45?'multiply':'screen';g.globalAlpha*=.85;g.fillStyle=o.ink;g.fillText(l,x+ST.mis+J.x,yy+ST.mis*.7+J.y);g.restore()}
+  g.fillStyle=o.c;g.fillText(l,x,yy)});
+ g.restore();return ls.length*size*lh}
+let J={x:0,y:0};
+const veil=(S,r,a=.5)=>{if(!ST.glass)return;const q=g.createRadialGradient(0,0,r*.45,0,0,r*.95);q.addColorStop(0,rgba(S[0],a));q.addColorStop(1,rgba(S[0],0));g.fillStyle=q;g.beginPath();g.arc(0,0,r,0,7);g.fill()};
+
+/* ---------- 質感 ---------- */
+const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return[c,c.getContext('2d')]};
+const cache={};
+function tone(col,ang){const k='t'+col+ang;if(cache[k])return cache[k];const S=900,[c,x]=mk(S,S);x.translate(S/2,S/2);x.rotate(ang);x.fillStyle=col;const p=15;for(let i=-45;i<=45;i++)for(let j=-45;j<=45;j++){const X=i*p+(j&1?p/2:0),Y=j*p*.87,d=Math.hypot(X,Y)/(S/2);if(d>.97)continue;const lx=(X*.6+Y*.8)/(S/2);const r=p*.72*Math.pow(cl(.28+lx*.75+.35*(1-d)),.8);if(r>.6){x.beginPath();x.arc(X,Y,r,0,7);x.fill()}}return cache[k]=c}
+function orb(col,col2){const k='o'+col+col2;if(cache[k])return cache[k];const S=700,[c,x]=mk(S,S),m=S/2,r=S*.47;x.beginPath();x.arc(m,m,r,0,7);x.clip();
+ let q=x.createRadialGradient(m*.75,m*.6,r*.1,m,m,r);q.addColorStop(0,rgba(col,.1));q.addColorStop(.62,rgba(col,.34));q.addColorStop(.9,rgba(col2,.62));q.addColorStop(1,'rgba(255,255,255,.75)');x.fillStyle=q;x.fillRect(0,0,S,S);
+ q=x.createRadialGradient(m*.68,m*.5,0,m*.68,m*.5,r*.42);q.addColorStop(0,'rgba(255,255,255,.72)');q.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=q;x.fillRect(0,0,S,S);
+ q=x.createRadialGradient(m*1.3,m*1.5,0,m*1.3,m*1.5,r*.6);q.addColorStop(0,rgba(col2,.5));q.addColorStop(1,rgba(col2,0));x.fillStyle=q;x.fillRect(0,0,S,S);return cache[k]=c}
+const GR=(()=>{const[c,x]=mk(512,512),d=x.createImageData(512,512),r=rnd(7);for(let i=0;i<d.data.length;i+=4){const v=r();const w=v<.5;d.data[i]=d.data[i+1]=d.data[i+2]=w?0:255;d.data[i+3]=Math.pow(Math.abs(v-.5)*2,3)*95}x.putImageData(d,0,0);return c})();
+const [SM,sm]=mk(135,240);
+function snap(){sm.filter='blur(5px)';sm.drawImage(cv,0,0,135,240);sm.filter='none'}
+function rr(x,y,w,h,r){g.beginPath();g.roundRect(x,y,w,h,Math.min(r,w/2,h/2))}
+// 卡片：半透明玻璃，或實心加孔版錯位
+function card(x,y,w,h,o){const a=o.a??1;if(a<=0)return;const S=o.S,dark=lum(S[0])<.45;g.save();g.globalAlpha*=a;y+=(1-a)*60;const r=o.r??ST.r;
+ if(ST.glass){g.save();rr(x,y,w,h,r);g.clip();g.drawImage(SM,0,0,W,H);g.fillStyle=o.tint?rgba(o.tint,dark?.3:.5):dark?'rgba(255,255,255,.12)':'rgba(255,255,255,.38)';g.fillRect(x,y,w,h);
+   const q=g.createLinearGradient(x,y,x+w*.6,y+h);q.addColorStop(0,'rgba(255,255,255,.34)');q.addColorStop(.32,'rgba(255,255,255,.04)');q.addColorStop(1,'rgba(255,255,255,.1)');g.fillStyle=q;g.fillRect(x,y,w,h);g.restore();
+   const e=g.createLinearGradient(x,y,x+w,y+h);e.addColorStop(0,'rgba(255,255,255,.95)');e.addColorStop(.45,'rgba(255,255,255,.18)');e.addColorStop(1,'rgba(255,255,255,.62)');g.strokeStyle=e;g.lineWidth=2.5;rr(x,y,w,h,r);g.stroke()}
+ else{if(ST.mis){g.save();g.globalCompositeOperation='multiply';g.fillStyle=o.tint||S[2];rr(x+14+J.x,y+14+J.y,w,h,r);g.fill();g.restore()}
+   if(ST.rule){g.fillStyle=S[1];g.fillRect(x,y,w,4)}else{g.fillStyle=o.tint&&!ST.mis&&!ST.lines?o.tint:ST.mis||ST.lines?'#FFFDF8':dark?rgba('#FFFFFF',.1):rgba('#FFFFFF',.62);rr(x,y,w,h,r);g.fill()}
+   if(ST.lines){g.save();g.translate(x+w/2,y);g.rotate(-.03);g.fillStyle=rgba(o.tint||S[2],.85);g.fillRect(-90,-20,180,38);g.restore()}}
+ g.restore()}
+// 卡片上的文字色
+const onCard=(S,tint)=>ST.glass?S[1]:ST.mis||ST.lines?S[1]:tint&&!ST.rule?(lum(tint)>.45?'#15111E':'#FFFFFF'):S[1];
+
+function backdrop(S,t,k){const L=lum(S[0])>.45;g.fillStyle=S[0];g.fillRect(0,0,W,H);const r=rnd(k+3);
+ for(let i=0;i<3;i++){const bx=r()*W,by=(i+.5)/3*H+(r()-.5)*260,sz=620+r()*520,col=S[2+i],x=bx+Math.sin(t*.35+i*2+k)*70,y=by+Math.cos(t*.28+i*1.7+k)*80;
+  if(ST.tone){g.save();g.globalCompositeOperation=L?'multiply':'screen';g.globalAlpha=ST.tone*(L?.6:.5);g.drawImage(tone(col,.26+i*.52),x-sz/2+J.x*1.5,y-sz/2+J.y*1.5,sz,sz);g.restore()}
+  else if(!ST.glass&&!ST.rule&&col!==S[1]){g.save();g.globalAlpha=ST.lines?.5:.9;g.fillStyle=col;g.beginPath();if(i===1)g.arc(x<W/2?0:W,y,sz*.28,0,7);else g.roundRect(x<W/2?-160:W-150,y,310,sz*.42,60);g.fill();g.restore()}
+  if(ST.glass){g.save();g.globalAlpha=.55;const z=sz*(i===1?.62:.8);g.drawImage(orb(col,S[2+(i+1)%3]),x-z/2+(i-1)*70,y-z/2+50,z,z);g.restore()}}
+ if(ST.lines){g.strokeStyle=rgba(S[1],.1);g.lineWidth=2;g.beginPath();for(let y=300;y<H;y+=66){g.moveTo(0,y);g.lineTo(W,y)}g.stroke()}
+ if(ST.rule){g.fillStyle=S[2];g.fillRect(X0,Y0-40,120,10)}
+ if(ST.hud){g.save();g.strokeStyle=rgba(S[1],.42);g.lineWidth=2;for(const[x,y,a,b]of[[46,232,1,1],[W-46,232,-1,1],[46,H-232,1,-1],[W-46,H-232,-1,-1]]){g.beginPath();g.moveTo(x,y+b*36);g.lineTo(x,y);g.lineTo(x+a*36,y);g.stroke()}g.restore()}}
+function grain(f){if(!ST.grain)return;const r=rnd(Math.floor(f/3)+11);g.save();g.globalAlpha=ST.grain;g.globalCompositeOperation='overlay';const ox=-r()*512|0,oy=-r()*512|0;for(let x=ox;x<W;x+=512)for(let y=oy;y<H;y+=512)g.drawImage(GR,x,y);g.restore()}
+
+/* ---------- 場景 ---------- */
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+const Q=R.series,sum=a=>a.reduce((x,y)=>x+y,0),ALL=sum(Q.map(s=>s.total));
+const col=i=>ST.series[i%ST.series.length];
+// 長條和標籤用的資料色：和底色太接近時改用文字色
+const dc=(i,S)=>{const c=col(i);return Math.abs(lum(c)-lum(S[0]))<.13?S[1]:c};
+const head=(s,S,u,y=Y0+10,size=84)=>T(s.title,X0,y,size,{c:S[1],ink:S[2],bg:S[0],a:ap(u,.12),lh:1.24});
+const foot=(s,S,u)=>{if(!s.note)return;font(30,{w:500});const n=lines(s.note,CW).length;T(s.note,X0,Y1-n*42,30,{c:S[1],w:500,lh:1.4,a:ap(u,.9)*.86,rise:0})};
+const F={
+cover(u,d,s,S){u+=.55;const r=400+20*Math.sin(u*1.4),k=B(u/.7);const cy=720;g.save();g.translate(W/2,cy);g.scale(k,k);g.globalCompositeOperation=ST.glass?'source-over':'source-over';
+  if(ST.tone)g.drawImage(tone(S[ST.glass?3:2],.9+u*.05),-r+26,-r+20,r*2,r*2);if(ST.glass)g.drawImage(orb(S[2],S[3]),-r,-r,r*2,r*2);else if(!ST.tone){g.fillStyle=S[2];g.beginPath();g.arc(0,0,ST.rule?0:475,0,7);g.fill()}g.restore();
+  T(String(R.year),W/2,cy-(ST.glass||ST.tone||ST.rule?150:124),ST.glass||ST.tone||ST.rule?270:224,{num:1,c:ST.glass||ST.tone||ST.rule?S[1]:(lum(S[2])>.45?'#15111E':'#fff'),ink:S[3],bg:S[0],al:'center',a:ap(u,.1),fit:1});
+  let y=1240;y+=T(s.title,W/2,y,108,{c:S[1],ink:S[2],bg:S[0],al:'center',a:ap(u,.25),lh:1.2});if(s.sub)T(s.sub,W/2,y+26,46,{c:S[1],al:'center',w:700,a:ap(u,.6)})},
+big(u,d,s,S){let y=520;y+=T(s.pre,X0,y,76,{c:S[1],a:ap(u,.1)});const v=(s.value??ALL)*E((u-.25)/1.5);const p=1+.05*Math.exp(-Math.pow((u-1.75)*7,2));g.save();g.translate(X0,y+150);g.scale(p,p);T(fmt(v),0,-130,260,{num:1,c:S[1],ink:S[2],bg:S[0],a:ap(u,.2),fit:1});g.restore();y+=310;T(s.post,X0,y,76,{c:S[1],a:ap(u,1.5)});foot(s,S,u)},
+split(u,d,s,S){let y=Y0+10+head(s,S,u)+60;const n=Q.length,gap=34,h=Math.min(330,(Y1-60-y-gap*(n-1))/n),mx=Math.max(...Q.map(q=>q.total));Q.forEach((q,i)=>{const a=ap(u,.35+i*.22),yy=y+i*(h+gap),tc=onCard(S,col(i));card(X0,yy,CW,h,{S,tint:col(i),a});const o=yy+(1-a)*60;T(q.name,X0+44,o+30,48,{c:tc,a,rise:0});T(fmt(q.total*E((u-.45-i*.22)/1.1)),X0+44,o+100,116,{num:1,c:tc,a,rise:0});g.save();g.globalAlpha=a;g.fillStyle=rgba(tc,.18);rr(X0+44,o+h-52,CW-88,20,10);g.fill();g.fillStyle=ST.glass||ST.mis||ST.lines||ST.rule?dc(i,ST.mis&&!ST.glass?['#FFFDF8',S[1]]:S):tc;rr(X0+44,o+h-52,Math.max(20,(CW-88)*q.total/mx*E((u-.5-i*.22)/1.1)),20,10);g.fill();g.restore();if(q.tag)T(q.tag,X1-44,o+38,40,{c:tc,al:'right',w:700,a,rise:0})});foot(s,S,u)},
+months(u,d,s,S){const P=!ST.glass&&(ST.mis||ST.lines)?['#FFFDF8',...S.slice(1)]:S;let y=Y0+10+head(s,S,u)+40;legend(y,u,S,P);y+=90;const n=Q.length,base=Y1-150,h=base-y-20,mx=Math.max(...Q.flatMap(q=>q.monthly)),cw=CW/12;card(X0-24,y-20,CW+48,base-y+100,{S,a:ap(u,.2)});
+  for(let m=0;m<12;m++){const bw=(cw-10)/n;Q.forEach((q,i)=>{const v=q.monthly[m]/mx*h*.93*B((u-.5-m*.11-i*.04)/.5);if(v>0){g.fillStyle=dc(i,P);g.beginPath();g.roundRect(X0+m*cw+5+i*bw,base-v,bw-3,v,[7,7,0,0]);g.fill()}});const hi=s.focus===m+1;if(hi){g.strokeStyle=S[1];g.lineWidth=5;g.globalAlpha=ap(u,2.4);rr(X0+m*cw-3,y,cw+4,base-y+66,18);g.stroke();g.globalAlpha=1}T(String(m+1),X0+(m+.5)*cw,base+10,34,{c:S[1],al:'center',w:700,a:ap(u,.3),rise:0})}foot(s,S,u)},
+hours(u,d,s,S){let y=Y0+10+head(s,S,u)+30;legend(y,u,S);const cx=W/2,cy=y+90+470,R0=150,n=Q.length,h=Array.from({length:24},(_,k)=>Q.map(q=>(q.hourly||[])[k]||0)),mx=Math.max(...h.map(sum));const top=h.map(sum).indexOf(mx);
+  g.save();g.translate(cx,cy);if(ST.glass)g.drawImage(orb(S[2],S[3]),-R0*1.02,-R0*1.02,R0*2.04,R0*2.04);g.strokeStyle=rgba(S[1],.22);g.lineWidth=2;for(const r of[R0+4,R0+150,R0+290]){g.beginPath();g.arc(0,0,r,0,7);g.stroke()}
+  for(let k=0;k<24;k++){let r=R0+10;const p=E((u-.4-k*.045)/.7);h[k].forEach((v,i)=>{const l=v/mx*280*p;if(l<.5)return;g.fillStyle=dc(i,S);g.beginPath();const a0=(k/24)*2*Math.PI-Math.PI/2-.115,a1=a0+.23;g.arc(0,0,r+l,a0,a1);g.arc(0,0,r,a1,a0,true);g.fill();r+=l});if(k%3===0){const a=(k/24)*2*Math.PI-Math.PI/2;T(String(k),Math.cos(a)*(R0+318),Math.sin(a)*(R0+318)-24,36,{c:S[1],al:'center',w:700,a:ap(u,.3),rise:0})}}
+  g.restore();T(top+' 點',cx,cy-52,72,{c:S[1],al:'center',a:ap(u,1.6),rise:0});T('最多',cx,cy+36,34,{c:S[1],al:'center',w:700,a:ap(u,1.7),rise:0});foot(s,S,u)},
+roles(u,d,s,S){let y=Y0+10+head(s,S,u)+50;const n=s.items.length,gap=30,h=(Y1-20-y-gap*(n-1))/n;s.items.forEach((q,i)=>{const a=ap(u,.35+i*.5),yy=y+i*(h+gap)+(1-a)*60,tc=onCard(S,col(i));card(X0,y+i*(h+gap),CW,h,{S,tint:col(i),a});T(q.name,X0+44,yy+30,40,{c:tc,w:700,a,rise:0});T(q.when||'',X1-44,yy+30,40,{c:tc,w:700,al:'right',a,rise:0});const z=T(q.line,X0+44,yy+88,68,{c:tc,a,mw:CW-88,rise:0,lh:1.2,fit:1});T(q.text,X0+44,yy+88+z+12,38,{c:tc,w:500,a,mw:CW-88,rise:0,lh:1.42})})},
+bars(u,d,s,S){let y=Y0+10+head(s,S,u)+50;const n=s.items.length,gap=22,h=Math.min(150,(Y1-70-y-gap*(n-1))/n),mx=Math.max(...s.items.map(i=>i.value));s.items.forEach((q,i)=>{const a=ap(u,.3+i*.1),yy=y+i*(h+gap),tc=onCard(S,null);card(X0,yy,CW,h,{S,a,r:Math.min(ST.r,h/3)});g.save();g.globalAlpha=a*.85;g.fillStyle=dc(q.color??0,ST.mis&&!ST.glass?['#FFFDF8',S[1]]:S);const w=Math.max(12,(CW-420)*q.value/mx*E((u-.45-i*.1)/.8));rr(X0+240,yy+h*.28+(1-a)*60,w,h*.44,h*.2);g.fill();g.restore();T(q.label,X0+32,yy+h/2-29+(1-a)*60,44,{c:tc,a,rise:0,mw:200,fit:1});T(q.text||fmt(q.value),X0+262+w,yy+h/2-29+(1-a)*60,44,{c:tc,a,rise:0,mw:170,fit:1})});foot(s,S,u)},
+moments(u,d,s,S){const n=s.items.length,k=Math.min(n-1,Math.floor(u/(d/n))),v=u-k*d/n,m=s.items[k];T(s.title,X0,Y0+10,48,{c:S[1],w:700,a:1});for(let i=0;i<n;i++){g.fillStyle=rgba(S[1],i<k?.95:.2);rr(X0+i*(CW/n),Y0+100,CW/n-12,12,6);g.fill();if(i===k){g.fillStyle=S[1];rr(X0+i*(CW/n),Y0+100,Math.max(12,(CW/n-12)*v/(d/n)),12,6);g.fill()}}
+  const p=B(v/.45);g.save();g.translate(W/2,800);g.scale(p,p);const q=300;if(ST.tone)g.drawImage(tone(S[2+k%3],k),-q+20,-q+16,q*2,q*2);if(ST.glass)g.drawImage(orb(S[2+k%3],S[2+(k+1)%3]),-q,-q,q*2,q*2);veil(S,q,.4);g.restore();T(m.when,W/2,700,170,{c:S[1],ink:S[2+k%3],bg:S[0],al:'center',a:ap(v,0,.25),fit:1,lh:1.2});T(m.text,W/2,1160,66,{c:S[1],al:'center',a:ap(v,.12,.3),lh:1.35})},
+skill(u,d,s,S){T(`${s.n}`,X0-6,Y0,220,{num:1,c:S[1],ink:S[2],bg:S[0],a:ap(u,.05)});T(s.name,X0+250,Y0+22,130,{c:S[1],ink:S[3],bg:S[0],a:ap(u,.12),mw:CW-250,fit:1,lh:1.1});T(s.line,X0+254,Y0+172,42,{c:S[1],w:700,a:ap(u,.25),mw:CW-254,fit:1});let y=Y0+340;s.quotes.forEach((q,i)=>{const a=ap(u,.45+i*.9),z=66;font(z);const n=lines('「'+q.text+'」',CW-96).length,h=n*z*1.42+158;card(X0,y,CW,h,{S,tint:i?S[2]:null,a});const o=y+(1-a)*60,tc=onCard(S,!ST.glass&&i?S[2]:null);T(q.when,X0+48,o+36,40,{num:ST.num==='Unbounded',c:tc,a,rise:0});T('「'+q.text+'」',X0+48,o+108,z,{c:tc,a,mw:CW-96,lh:1.42,rise:0});y+=h+38})},
+compare(u,d,s,S){let y=Y0+10+head(s,S,u,Y0+10,72)+50;[s.a,s.b].forEach((q,i)=>{const a=ap(u,.4+i*1.5);font(62);const n=lines(q.main,CW-96).length;font(38,{w:500});const m=lines(q.text,CW-96).length;const h=100+n*62*1.35+20+m*38*1.45+44;card(X0,y,CW,h,{S,tint:i?S[2]:null,a});const o=y+(1-a)*60,tc=onCard(S,!ST.glass&&i?S[2]:null);T(q.head,X0+48,o+34,40,{c:tc,w:700,a,rise:0});let z=o+100;z+=T(q.main,X0+48,z,62,{c:tc,a,mw:CW-96,lh:1.35,rise:0})+20;T(q.text,X0+48,z,38,{c:tc,w:500,a,mw:CW-96,lh:1.45,rise:0});y+=h+40});foot(s,S,u)},
+persona(u,d,s,S){const p=B((u-.1)/.7),r=370;g.save();g.translate(W/2,700);g.scale(p,p);if(ST.tone)g.drawImage(tone(S[ST.glass?3:4],1.2+u*.04),-r+30,-r+24,r*2,r*2);if(ST.glass)g.drawImage(orb(S[2],S[4]),-r,-r,r*2,r*2);veil(S,r,.72);g.restore();T(s.pre,W/2,Y0+20,44,{c:S[1],w:700,al:'center',a:ap(u,.1)});T(s.title,W/2,600,176,{c:S[1],ink:S[2],bg:S[0],al:'center',a:ap(u,.4),fit:1,lh:1.2});let y=1090+T(s.line,W/2,1090,46,{c:S[1],w:700,al:'center',a:ap(u,.9),lh:1.45})+0;y=Math.max(y+40,1250);const n=s.facts.length,w=(CW-28*(n-1))/n;s.facts.forEach((f,i)=>{const a=ap(u,1.3+i*.25),x=X0+i*(w+28),o=y+(1-a)*60,tc=onCard(S,null);card(x,y,w,330,{S,a});T(f.value,x+w/2,o+36,92,{num:1,c:tc,al:'center',a,rise:0,mw:w-30,fit:1});T(f.text,x+w/2,o+160,34,{c:tc,w:500,al:'center',a,rise:0,mw:w-44,lh:1.42})})},
+team(u,d,s,S){let y=Y0+10+head(s,S,u,Y0+10,72);const cx=W/2,cy=1090,n=s.nodes.length,rx=382,ry=400;const pos=i=>{const a=i/n*2*Math.PI-Math.PI/2+Math.sin(u*.3)*.03;return[cx+Math.cos(a)*rx,cy+Math.sin(a)*ry]};
+  g.save();for(let i=0;i<n;i++){const[x,yy]=pos(i),a=ap(u,.7+i*.13);g.globalAlpha=a*.6;g.strokeStyle=S[1];g.lineWidth=3;g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+(x-cx)*a,cy+(yy-cy)*a);g.stroke();const p=((u*.45+i*.31)%1);if(u>2.2){g.globalAlpha=.95;g.fillStyle=S[2+i%3];g.beginPath();g.arc(cx+(x-cx)*p,cy+(yy-cy)*p,9,0,7);g.fill()}}g.restore();
+  const k=B((u-.3)/.6),r=165;g.save();g.translate(cx,cy);g.scale(k,k);if(ST.tone)g.drawImage(tone(S[2],u*.06),-r*1.2+10,-r*1.2+8,r*2.4,r*2.4);if(ST.glass){g.fillStyle=rgba(S[0],.55);g.beginPath();g.arc(0,0,r*.92,0,7);g.fill();g.drawImage(orb(S[2],S[3]),-r,-r,r*2,r*2)}else{g.fillStyle=S[1];g.beginPath();g.arc(0,0,r*.86,0,7);g.fill()}g.restore();T(s.hub,cx,cy-46,70,{c:ST.glass?S[1]:S[0],al:'center',a:ap(u,.5),rise:0});
+  s.nodes.forEach((m,i)=>{const[x,yy]=pos(i),a=ap(u,.9+i*.13);font(38);const w=g.measureText(m).width+52;card(x-w/2,yy-42,w,84,{S,a,r:42});T(m,x,yy-25+(1-a)*60,38,{c:onCard(S,null),al:'center',a,rise:0})});foot(s,S,u)},
+end(u,d,s,S){const r=430,k=B(u/.6);g.save();g.translate(W/2,W*.85);g.scale(k,k);if(ST.tone)g.drawImage(tone(S[3],.5+u*.05),-r+26,-r+20,r*2,r*2);if(ST.glass)g.drawImage(orb(S[2],S[3]),-r,-r,r*2,r*2);veil(S,r,.4);g.restore();const h=(font(110),lines(s.title,CW).length*110*1.25);T(s.title,W/2,W*.85-h/2,110,{c:S[1],ink:S[2],bg:S[0],al:'center',a:ap(u,.2),lh:1.25});if(s.sub)T(s.sub,W/2,1440,46,{c:S[1],w:700,al:'center',a:ap(u,.6)})},
+};
+function legend(y,u,S,P=S){let x=X0;Q.forEach((q,i)=>{font(38,{w:700});const w=g.measureText(q.name).width;g.save();g.globalAlpha=ap(u,.3);g.fillStyle=dc(i,P);g.beginPath();g.arc(x+15,y+27,15,0,7);g.fill();g.restore();T(q.name,x+42,y,38,{c:S[1],w:700,a:ap(u,.3),rise:0});x+=w+92})}
+function scene(s,t){backdrop(s.sc,t,s.i);if(ST.glass)snap();F[s.type](t-s.t0,s.d,s,s.sc)}
+function draw(t){t=cl(t,0,TOTAL-1e-4);const f=Math.floor(t*FPS+1e-6),r=rnd(Math.floor(f/4)+5);J=ST.mis?{x:(r()-.5)*4,y:(r()-.5)*4}:{x:0,y:0};let i=SC.length-1;while(SC[i].t0>t+1e-9)i--;const s=SC[i],u=t-s.t0;g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;
+ const TR=.4;if(i&&u<TR){const p=SC[i-1];scene(p,s.t0-1e-3);const e=E(u/TR);g.save();g.beginPath();if(s.type==='skill'&&p.type==='skill')g.rect(W*(1-e),0,W,H);else g.arc(W/2,H*.45,e*1300,0,7);g.clip();scene(s,t);g.restore()}else scene(s,t);grain(f)}
+
+/* ---------- 配樂：全部用程式合成 ---------- */
+async function music(){const sr=48000,A=new OfflineAudioContext(2,Math.ceil((TOTAL+.05)*sr),sr),out=A.createGain();const comp=A.createDynamicsCompressor();comp.threshold.value=-16;comp.ratio.value=4;out.connect(comp).connect(A.destination);const bpm=R.bpm||112,b=60/bpm,r=rnd(R.year||1),end=TOTAL-.02;
+ const nb=A.createBuffer(1,sr,sr),nd=nb.getChannelData(0);for(let i=0;i<sr;i++)nd[i]=r()*2-1;
+ const env=(t,a,v,dc)=>{const n=A.createGain();n.gain.setValueAtTime(0,t);n.gain.linearRampToValueAtTime(v,t+a);n.gain.exponentialRampToValueAtTime(1e-4,t+a+dc);n.connect(out);return n};
+ const osc=(ty,f,t,a,v,dc,cut)=>{if(t>=end)return;const o=A.createOscillator();o.type=ty;o.frequency.value=f;let n=o;if(cut){const l=A.createBiquadFilter();l.frequency.value=cut;o.connect(l);n=l}n.connect(env(t,a,v,dc));o.start(t);o.stop(Math.min(t+a+dc+.02,TOTAL));return o};
+ const noise=(t,v,dc,ty,f,a=.002)=>{if(t>=end)return;const s=A.createBufferSource();s.buffer=nb;const l=A.createBiquadFilter();l.type=ty;l.frequency.value=f;s.connect(l).connect(env(t,a,v,dc));s.start(t,r()*.3,a+dc+.02);return l};
+ const mid=n=>440*Math.pow(2,(n-69)/12),CH=[[57,60,64,67],[53,57,60,64],[48,55,60,64],[55,59,62,67]];
+ for(let k=0,t=0;t<end;k++,t=k*b){const bar=k>>2,c=CH[bar%4],drop=t>4&&t<TOTAL-3.6;
+  if(k%4===0)c.forEach(n=>osc('sawtooth',mid(n),t,.12,.045,b*3.8,900));
+  if(drop){const o=osc('sine',120,t,.002,.62,.26);o&&(o.frequency.setValueAtTime(130,t),o.frequency.exponentialRampToValueAtTime(44,t+.12));if(k%2)noise(t,.2,.16,'bandpass',1900);noise(t+b/2,.075,.05,'highpass',8000)}
+  osc('triangle',mid(c[0]-12),t,.01,.26,b*.8,500);osc('triangle',mid(c[0]-12),t+b*.75,.01,.16,b*.3,500);
+  for(let q=0;q<2;q++)osc('square',mid(c[(k*2+q*3)%4]+12),t+q*b/2,.004,.05,.2,2400)}
+ SC.forEach((s,i)=>{if(i){const l=noise(Math.max(0,s.t0-.18),.2,.4,'bandpass',500,.18);l&&l.frequency.exponentialRampToValueAtTime(5200,s.t0+.2)}if(s.type==='big')for(let k=0;k<16;k++)osc('sine',900+k*45,s.t0+.3+k*.09,.002,.06,.05);if(s.type==='persona')[72,76,79,84].forEach((n,k)=>osc('sine',mid(n),s.t0+.4+k*.07,.005,.12,.9))});
+ out.gain.setValueAtTime(1,0);out.gain.setValueAtTime(1,Math.max(0,TOTAL-1.6));out.gain.linearRampToValueAtTime(0,TOTAL-.02);
+ const buf=await A.startRendering();
+ // 約略的 K 加權響度，調到 -14 LUFS，峰值不超過 -1.2 dB
+ const M=new OfflineAudioContext(2,buf.length,sr),s=M.createBufferSource();s.buffer=buf;const h1=M.createBiquadFilter();h1.type='highshelf';h1.frequency.value=1500;h1.gain.value=4;const h2=M.createBiquadFilter();h2.type='highpass';h2.frequency.value=38;h2.Q.value=-6;s.connect(h1).connect(h2).connect(M.destination);s.start();const kb=await M.startRendering();let e=0;for(let c=0;c<2;c++){const d=kb.getChannelData(c);for(let i=0;i<d.length;i++)e+=d[i]*d[i]}const lufs=-.691+10*Math.log10(e/buf.length),gain=Math.pow(10,(-14-lufs)/20),lim=.87;let pk=0;
+ for(let c=0;c<2;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++){let v=d[i]*gain;const a=Math.abs(v);if(a>.6)v=Math.sign(v)*(.6+(lim-.6)*Math.tanh((a-.6)/(lim-.6)));d[i]=v;pk=Math.max(pk,Math.abs(v))}}
+ buf.info={before:lufs.toFixed(1),peak:(20*Math.log10(pk)).toFixed(1)};return buf}
+
+/* ---------- mp4 ---------- */
+const u8=(...a)=>{const p=a.flat().map(x=>typeof x==='string'?new TextEncoder().encode(x):x instanceof Uint8Array?x:new Uint8Array([x]));const o=new Uint8Array(p.reduce((n,x)=>n+x.length,0));let k=0;for(const x of p){o.set(x,k);k+=x.length}return o};
+const n4=v=>new Uint8Array([v>>>24,v>>>16&255,v>>>8&255,v&255]),n2=v=>new Uint8Array([v>>8&255,v&255]),z=n=>new Uint8Array(n);
+const box=(t,...a)=>{const b=u8(...a);return u8(n4(b.length+8),t,b)},full=(t,f,...a)=>box(t,n4(f),...a);
+const arr=(a,f)=>{const o=new Uint8Array(a.length*4);const d=new DataView(o.buffer);a.forEach((v,i)=>d.setUint32(i*4,f?f(v):v));return o};
+function mp4(V,A){const TS=1000,MX=u8(n4(0x10000),z(12),n4(0x10000),z(12),n4(0x40000000)),dur=Math.round(TOTAL*TS);
+ const runs=a=>{const o=[];a.forEach(v=>{const l=o[o.length-1];l&&l[1]===v?l[0]++:o.push([1,v])});return o};
+ const trak=(id,k,offs)=>{const d=k.samples,v=k.video;const st=[full('stsd',0,n4(1),k.entry),(()=>{const q=runs(d.map(x=>x.dur));return full('stts',0,n4(q.length),arr(q.flat()))})()];
+  if(v){const sy=d.map((x,i)=>x.key?i+1:0).filter(Boolean);st.push(full('stss',0,n4(sy.length),arr(sy)));if(d.some(x=>x.cts)){const q=runs(d.map(x=>x.cts));st.push(full('ctts',0,n4(q.length),arr(q.flat())))}}
+  const ch=k.chunks;const sc=[];ch.forEach((c,i)=>{if(!sc.length||sc[sc.length-1][1]!==c.n)sc.push([i+1,c.n,1])});st.push(full('stsc',0,n4(sc.length),arr(sc.flat())),full('stsz',0,n4(0),n4(d.length),arr(d.map(x=>x.data.length))),full('stco',0,n4(ch.length),arr(offs)));
+  return box('trak',full('tkhd',3,z(8),n4(id),z(4),n4(dur),z(8),z(4),n2(v?0:0x100),z(2),MX,n4(v?W<<16:0),n4(v?H*65536:0)),box('mdia',full('mdhd',0,z(8),n4(k.ts),n4(d.reduce((n,x)=>n+x.dur,0)),n2(0x55c4),z(2)),full('hdlr',0,z(4),v?'vide':'soun',z(12),'Recap\0'),box('minf',v?full('vmhd',1,z(8)):full('smhd',0,z(4)),box('dinf',full('dref',0,n4(1),full('url ',1))),box('stbl',...st))))};
+ // 每秒一塊，影音交錯
+ for(const k of[V,A]){k.chunks=[];let t=0,c=null;k.samples.forEach(x=>{const s=Math.floor(t/k.ts);if(!c||c.s!==s){c={s,n:0,data:[]};k.chunks.push(c)}c.n++;c.data.push(x.data);t+=x.dur})}
+ const order=[...V.chunks.map(c=>[c.s,0,c]),...A.chunks.map(c=>[c.s,1,c])].sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+ const make=base=>{let p=base;for(const[, ,c]of order){c.off=p;p+=c.data.reduce((n,x)=>n+x.length,0)}return box('moov',full('mvhd',0,z(8),n4(TS),n4(dur),n4(0x10000),n2(0x100),z(10),MX,z(24),n4(3)),trak(1,V,V.chunks.map(c=>c.off)),trak(2,A,A.chunks.map(c=>c.off)))};
+ const ft=box('ftyp','isom',n4(0x200),'isomiso2avc1mp41'),mv=make(ft.length+make(0).length+8),body=order.flatMap(o=>o[2].data);return new Blob([ft,mv,n4(8+body.reduce((n,x)=>n+x.length,0)),'mdat',...body],{type:'video/mp4'})}
+const buf8=b=>b instanceof ArrayBuffer?new Uint8Array(b):new Uint8Array(b.buffer,b.byteOffset,b.byteLength);
+async function exportMp4(onp){if(!window.VideoEncoder||!window.AudioEncoder)throw Error('這個瀏覽器不能存影片，請用新版 Chrome 或 Edge');
+ const ab=await music();let vd,ad,err;const vs=[],as=[];
+ const cfg={codec:'avc1.64002A',width:W,height:H,bitrate:9e6,framerate:FPS,avc:{format:'avc'},latencyMode:'quality'};const ok=await VideoEncoder.isConfigSupported(cfg);if(!ok.supported)throw Error('這台電腦的瀏覽器不支援 H.264 編碼');
+ const ac={codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:192e3};if(!(await AudioEncoder.isConfigSupported(ac)).supported)throw Error('這台電腦的瀏覽器不支援 AAC 編碼，請換 Mac 或 Windows 的 Chrome');
+ const ve=new VideoEncoder({output:(c,m)=>{if(m?.decoderConfig?.description)vd=buf8(m.decoderConfig.description).slice();const d=new Uint8Array(c.byteLength);c.copyTo(d);vs.push({data:d,key:c.type==='key',pts:Math.round(c.timestamp*FPS/1e6)})},error:e=>err=e});ve.configure(cfg);
+ for(let i=0;i<NF;i++){if(err)throw err;draw(i/FPS);const f=new VideoFrame(cv,{timestamp:Math.round(i*1e6/FPS),duration:Math.round(1e6/FPS)});ve.encode(f,{keyFrame:i%60===0});f.close();while(ve.encodeQueueSize>6)await new Promise(r=>setTimeout(r,2));if(i%30===0){onp&&onp(i/NF);await new Promise(r=>setTimeout(r))}}
+ await ve.flush();
+ const ae=new AudioEncoder({output:(c,m)=>{if(m?.decoderConfig?.description)ad=buf8(m.decoderConfig.description).slice();const d=new Uint8Array(c.byteLength);c.copyTo(d);as.push({data:d,dur:1024})},error:e=>err=e});ae.configure(ac);
+ const N=4800;for(let i=0;i<ab.length;i+=N){const n=Math.min(N,ab.length-i),d=new Float32Array(n*2);d.set(ab.getChannelData(0).subarray(i,i+n),0);d.set(ab.getChannelData(1).subarray(i,i+n),n);const a=new AudioData({format:'f32-planar',sampleRate:48000,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(i/48000*1e6),data:d});ae.encode(a);a.close()}await ae.flush();if(err)throw err;
+ // 有些編碼器會調動畫格順序：用 ctts 補回播放時間
+ const lead=Math.max(0,...vs.map((s,i)=>i-s.pts));vs.forEach((s,i)=>{s.dur=512;s.cts=(s.pts-i+lead)*512});
+ const colr=box('colr','nclx',n2(1),n2(1),n2(1),0);
+ const V={video:1,ts:FPS*512,samples:vs,entry:box('avc1',z(6),n2(1),z(16),n2(W),n2(H),n4(0x480000),n4(0x480000),z(4),n2(1),z(32),n2(24),n2(0xffff),box('avcC',vd),colr)};
+ const ds=(t,b)=>u8(t,b.length,b);const es=ds(3,u8(n2(1),0,ds(4,u8(0x40,0x15,z(3),n4(192000),n4(192000),ds(5,ad))),ds(6,u8(2))));
+ const A={ts:48000,samples:as,entry:box('mp4a',z(6),n2(1),z(8),n2(2),n2(16),z(4),n4(48000*65536),full('esds',0,es))};
+ return{blob:mp4(V,A),info:{seconds:+TOTAL.toFixed(2),frames:vs.length,keyframes:vs.filter(s=>s.key).length,loudness_before:ab.info.before,peak:ab.info.peak}}}
+
+/* ---------- 介面 ---------- */
+function check(){const e=[];Q.forEach(q=>{if(sum(q.monthly)!==q.total)e.push(`${q.name}：每月加總 ${sum(q.monthly)} 不等於全年 ${q.total}`);if(q.hourly&&!q.date_only&&sum(q.hourly)!==q.total)e.push(`${q.name}：每小時加總 ${sum(q.hourly)} 不等於全年 ${q.total}`)});R.scenes.forEach((s,i)=>{if(!F[s.type])e.push(`第 ${i+1} 個場景的 type「${s.type}」不存在`)});return e}
+const msg=document.getElementById('msg'),post=(n,b)=>fetch('/save/'+n,{method:'POST',body:b});
+async function fonts(){const tx=[...new Set(JSON.stringify(R)+'0123456789,最多點「」')].join('');const fs=[...new Set([ST.font.split(',')[0],`"${ST.num}"`])];await Promise.race([Promise.all(fs.flatMap(f=>[500,700,800,900].map(w=>document.fonts.load(`${w} 40px ${f}`,tx).catch(()=>[])))),new Promise(r=>setTimeout(r,20000))]);return fs.map(f=>f+':'+[...document.fonts].filter(x=>x.status==='loaded'&&x.family.replace(/"/g,'')===f.replace(/"/g,'')).length)}
+let raf,node,actx;
+document.getElementById('play').onclick=async e=>{const b=e.target;if(raf){cancelAnimationFrame(raf);raf=0;node&&node.stop();b.textContent='播放';return}actx=actx||new AudioContext();const mb=window.MB||(window.MB=await music());const off=+seek.value*TOTAL%(TOTAL-.1);node=actx.createBufferSource();node.buffer=mb;node.connect(actx.destination);node.start(0,off);const t0=actx.currentTime-off;b.textContent='停止';const lp=()=>{const t=actx.currentTime-t0;if(t>=TOTAL){raf=0;b.textContent='播放';seek.value=0;return}draw(t);seek.value=t/TOTAL;raf=requestAnimationFrame(lp)};raf=requestAnimationFrame(lp)};
+const seek=document.getElementById('seek');seek.oninput=()=>draw(seek.value*TOTAL);
+document.getElementById('save').onclick=async e=>{e.target.disabled=true;try{const r=await exportMp4(p=>msg.textContent=`存檔中 ${Math.round(p*100)}%，請讓這個分頁留在最前面`);const a=document.createElement('a');a.href=URL.createObjectURL(r.blob);a.download=(R.file||'年度回顧')+'.mp4';a.click();msg.textContent='完成，在下載資料夾'}catch(x){msg.textContent=x.message}e.target.disabled=false};
+(async()=>{const q=new URLSearchParams(location.search);try{const er=check();if(er.length)throw Error(er.join('；'));const ff=await fonts();draw(q.has('t')?+q.get('t'):1.8);msg.textContent=`${ST.name}，${TOTAL.toFixed(0)} 秒`;
+ if(q.get('auto')==='stills'){for(const t of q.get('at').split(',')){draw(+t);await post(`still_${(+t).toFixed(1).padStart(5,'0')}.jpg`,await new Promise(r=>cv.toBlob(r,'image/jpeg',.88)))}await post('done',JSON.stringify({fonts:ff,seconds:TOTAL,scenes:SC.map(s=>[s.type,+s.t0.toFixed(1),s.d])}))}
+ if(q.get('auto')==='video'){const r=await exportMp4(p=>post('progress',String(p)));await post('video.mp4',r.blob);await post('done',JSON.stringify({...r.info,fonts:ff}))}
+}catch(x){msg.textContent=x.message;if(q.get('auto'))await post('error',x.message+'\n'+(x.stack||''))}})();
+</script></body></html>
