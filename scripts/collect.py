@@ -374,7 +374,11 @@ def main():
     for src, _ in collections.Counter(r['src'] for r in R).most_common():
         x = [r for r in R if r['src'] == src]
         mo, hr = collections.Counter(r['t'].month for r in x), collections.Counter(r['t'].hour for r in x if not r['day'])
+        wk, wh = collections.Counter(r['t'].weekday() for r in x), collections.Counter((r['t'].weekday(), r['t'].hour) for r in x)
+        dy = collections.Counter(r['t'].strftime('%m-%d') for r in x)
         q = dict(name=src, total=len(x), monthly=[mo[i] for i in range(1, 13)], hourly=[hr[i] for i in range(24)], date_only=any(r['day'] for r in x),
+                 weekday=[wk[i] for i in range(7)], daily=dict(sorted(dy.items())),
+                 week_hour=None if any(r['day'] for r in x) else [[wh[d, h] for h in range(24)] for d in range(7)],
                  tag=f'{max(mo, key=mo.get)} 月最多', first=x[0]['t'].strftime('%m/%d'), last=x[-1]['t'].strftime('%m/%d'), chars=sum(len(r['text']) for r in x))
         S.append(q)
         print(f"\n{src} {q['total']} 筆，{q['first']} 到 {q['last']}\n每月   {q['monthly']}\n0-23 點 {'只有日期，沒有時間' if q['date_only'] else q['hourly']}")

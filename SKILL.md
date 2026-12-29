@@ -1,6 +1,6 @@
 ---
 name: year-recap
-description: 把一整年的紀錄做成個人年度回顧：先算數字，讀完文字，列出主題讓使用者選，再做成簡報、PDF 和直式短影片（mp4，有配樂）。主題可以是 AI 使用紀錄（ChatGPT、Claude、Gemini、Claude Code）、日記或 Notion（日常和心情的變化）、聊天紀錄（雙方對話的脈絡），或使用者自己的其他紀錄；有六種視覺風格可選。使用者輸入 /year-recap，或說「年度回顧」「做我的年度回顧」「像音樂 app 那種年度回顧」「回顧我今年的日記／聊天／筆記」「把回顧做成影片」時使用。也可以只做其中一步，例如只算數字、只換風格、只把做好的回顧轉成影片。不用在：公司年報、行銷成效報告、一般影片剪輯。
+description: 把一整年的紀錄做成個人年度回顧：先算數字，讀完文字，列出主題讓使用者選，再做成簡報、PDF 和直式短影片（mp4，有配樂）。主題可以是 AI 使用紀錄（ChatGPT、Claude、Gemini、Claude Code）、日記或 Notion（日常和心情的變化）、聊天紀錄（雙方對話的脈絡），或使用者自己的其他紀錄；有五種視覺風格可選，圖表形式會依資料自動調整。使用者輸入 /year-recap，或說「年度回顧」「做我的年度回顧」「像音樂 app 那種年度回顧」「回顧我今年的日記／聊天／筆記」「把回顧做成影片」時使用。也可以只做其中一步，例如只算數字、只換風格、只把做好的回顧轉成影片。不用在：公司年報、行銷成效報告、一般影片剪輯。
 ---
 
 # 年度回顧
@@ -28,7 +28,7 @@ description: 把一整年的紀錄做成個人年度回顧：先算數字，讀�
 ### 0. 先問（一次問完）
 
 - **主題**：AI 使用、日記、Notion 筆記、聊天紀錄、其他。各主題的準備方式、可以看什麼、要小心什麼，讀 [references/themes.md](references/themes.md)。
-- **風格**：給他看 `<skill>/assets/styles.jpg`，六選一，也可以混搭或換顏色。說明在 [references/styles.md](references/styles.md)。
+- **風格**：給他看 `<skill>/assets/styles.jpg`，五選一，也可以換顏色。圖表畫成什麼形式不用問，會跟著資料換。說明在 [references/styles.md](references/styles.md)。
 - **年份、簡報上怎麼稱呼他、哪些事不要寫。**
 - **他自己的觀察**：這一年覺得有什麼變化。沒有也可以。
 - **要做到哪裡**：簡報、影片，或兩個都要（預設）。
@@ -86,7 +86,7 @@ python3 "<skill>/scripts/collect.py" "資料夾" --year 2026 --out "工作資料
 直式 1080×1920，約 40 到 90 秒，有配樂，沒有旁白。影片不是把每頁簡報搬過去，只留最值得看的 8 到 16 個畫面。
 
 1. 照 [references/video.md](references/video.md) 寫 `recap.json`，`"series": "stats.json"`。可以從 `<skill>/examples/sample_recap.json` 改。
-2. 先截圖，每個場景一張，**每一張都要看**：
+2. 先截圖，每個場景一張，**每一張都要看**。程式會印出每個場景選了哪種圖、為什麼，看圖有沒有說清楚標題那件事，沒有就換形式或改標題：
 
 ```bash
 python3 "<skill>/scripts/render.py" recap.json --out 影片 --stills

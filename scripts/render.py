@@ -39,7 +39,9 @@ def main():
     r = json.load(open(o.recap, encoding='utf-8'))
     if isinstance(r.get('series'), str):      # 可以寫 stats.json 的檔名，數字就不用手抄
         p = os.path.join(os.path.dirname(os.path.abspath(o.recap)), r['series'])
-        r['series'] = json.load(open(p, encoding='utf-8'))['series']
+        st = json.load(open(p, encoding='utf-8'))
+        r['series'] = st['series']
+        r.setdefault('chats', st.get('chats', []))
     if o.style:
         r['style'] = o.style
     os.makedirs(o.out, exist_ok=True)
@@ -51,7 +53,7 @@ def main():
     if o.stills:
         at = o.stills
         if at == 'auto':
-            D = dict(cover=4, big=4.5, split=4.5, months=6, hours=5.5, roles=6.5, skill=5.2, compare=6.5, persona=5.5, team=7, bars=5.5, arc=7, end=3.6)
+            D = dict(cover=4, big=5, split=5, months=6, hours=6, days=6, duo=7, roles=6.5, skill=5.2, compare=6.5, persona=5.5, team=7, bars=5.5, arc=7, end=3.6)
             t, l = 0, []
             for s in r['scenes']:
                 d = s.get('seconds') or (2.1 * len(s['items']) if s['type'] == 'moments' else D.get(s['type'], 5))
