@@ -20,9 +20,10 @@
 | `months` | title, focus（框出第幾月）, note | 每月長條 |
 | `hours` | title, note | 24 小時圓形圖，要有時間的資料 |
 | `bars` | title, items:[{label, value, text, color}], note | 星期、主題、排行，最多 7 條 |
+| `arc` | title, items:[{when, level, text}], high, low, note | 心情或狀態的起伏。level 1 到 5，text 只寫三到五個轉折點，note 寫明「依日記內容判讀」 |
 | `roles` | title, items:[{name, when, line, text}] | 各組的角色，順序和 series 一樣 |
 | `moments` | title, items:[{when, text}] | 一個接一個的大事，3 到 5 個 |
-| `skill` | n, name, line, quotes:[{when, text}] | 一個重點，兩句原話。引號會自動加 |
+| `skill` | n, name, line, quotes:[{when, text}] | 一個主題，兩句原話。引號會自動加。聊天紀錄在 when 寫日期和代稱 |
 | `compare` | title, a:{head, main, text}, b:{…}, note | 年初和年底 |
 | `persona` | pre, title, line, facts:[{value, text}] | 稱號和三個數字 |
 | `team` | title, hub, nodes:[…], note | 中間一個、周圍最多十個，適合團隊或關係圖 |
@@ -30,7 +31,7 @@
 
 ## 建議順序
 
-`cover`、`big`、`split`、`months`、`hours` 或 `bars`、`roles`、`moments`、`skill` 三到五個、`compare`、`persona`、`team`（有才放）、`end`。
+`cover`、`big`、`split`、`months`、`hours` 或 `bars`、`arc`（日記）、`roles`、`moments`、`skill` 三到五個、`compare`、`persona`、`team`（有才放）、`end`。
 
 ## 畫面規則
 
