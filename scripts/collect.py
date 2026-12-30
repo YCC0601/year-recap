@@ -73,7 +73,7 @@ def chatgpt(c):
         if (m.get('metadata') or {}).get('is_visually_hidden_from_conversation'):
             continue
         parts = (m.get('content') or {}).get('parts') or []
-        add('ChatGPT', datetime.fromtimestamp(m['create_time'], TZ), ' '.join(p for p in parts if isinstance(p, str)), ('g', m.get('id') or k))
+        add('ChatGPT', datetime.fromtimestamp(m['create_time'], TZ), ' '.join(p if isinstance(p, str) else p.get('text') or '' for p in parts if isinstance(p, (str, dict))), ('g', m.get('id') or k))
 
 
 def claude(c):
