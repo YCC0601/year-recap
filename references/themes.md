@@ -8,6 +8,7 @@
 | 日記 | 用資料夾分組，或全部一組 | 日常長什麼樣子、反覆出現的地方和習慣、心情怎麼變、什麼事之後變的 |
 | Notion 筆記 | 每個資料庫或資料夾一組 | 今年在學什麼、專案怎麼推進、哪些計畫真的做完 |
 | 聊天紀錄 | 「我說的」「對方說的」 | 常聊什麼、誰先開口、一件事怎麼談完、誤會怎麼說開、相處方式的轉變 |
+| 工作、團隊 | 會議紀錄一組，自己的文件照資料夾分 | 留下什麼、學會什麼、管過哪些專案、時間怎麼排。看 [work.md](work.md) |
 | 其他 | 自己定 | 讀書、運動、記帳次數、作品，只要有日期就能算 |
 
 ## AI 使用
@@ -17,7 +18,7 @@
 | ChatGPT | 網頁版：個人選單、設定、資料控制、匯出資料 | **最先申請**，最久可能 7 天。連結 24 小時失效。會要求輸入信箱驗證碼。Business 和 Enterprise 可能不能匯出 |
 | Claude 網頁和 app | 網頁版或電腦版：Settings、Privacy、Export data | 先拿到的可能只是 `manifest-….json` 下載清單。打開它，下載名稱是 `conversations` 開頭的檔。連結 24 小時失效，可能只能用一次 |
 | Gemini | takeout.google.com：全部取消，只勾 My Activity（我的活動），內容只留 Gemini Apps，Activity records 格式改 **JSON** | 不要勾成單獨的「Gemini」。檔案可能有 1 GB，因為附上傳過的圖片和錄音，只需要 `MyActivity.json` |
-| Claude Code | 不用匯出，指令加 `--claude-code` | 只算這台電腦。和網頁版合併：`--merge "Claude Code=Claude"` |
+| Claude Code | 不用匯出，指令加 `--claude-code` | 只算這台電腦，會把所有專案都算進來。只要一個專案就加 `--project "資料夾名稱裡的字"`。和網頁版合併：`--merge "Claude Code=Claude"` |
 
 - 全部用同一個基準：自己送出的訊息數。改過重送的也算。
 - 不要用瀏覽器一則一則數。會被限流，長對話也只載入後半段。

@@ -8,7 +8,13 @@
   聊天紀錄（要加 --me 你在裡面的名字）：LINE 和 WhatsApp 的 .txt，Instagram、Messenger 匯出的 message_*.json
   日記和筆記：.md .txt（Notion 匯出的 Markdown 也算），日期從檔名、開頭的 Date 或建立時間、內文的日期標題找
   Notion 資料庫匯出的 .csv（有日期欄位的）
+先看檔名、選好再讀：
+  --list            只看檔名，寫出「檔案清單.txt」，不讀內容。刪掉不要讀的那幾行，再用 --files 讀
+  --files 清單.txt   只讀清單裡的檔案
 選項：
+  --rows 名字        會議紀錄的表格只取第一欄是這個名字的列，重複的只算一次。只用在路徑有「會議」或 meeting 的檔案。名字有好幾種寫法就重複寫
+  --versions all    同一份文件的每一版都算。預設三版以上只留第一版和最新版
+  --project 文字     Claude Code 只算資料夾路徑有這段文字的對話（要和 --claude-code 一起用）。這時 ChatGPT、Claude、Gemini 匯出檔會跳過，因為分不出是哪個專案
   --claude-code     加上這台電腦的 Claude Code 紀錄（~/.claude/）
   --me 名字         聊天紀錄裡代表你的名字；各軟體名字不同就重複寫幾次
   --by folder       日記和筆記改用第一層資料夾分組（預設全部算一組「日記」）
@@ -18,9 +24,10 @@
   stats.json       數字，影片直接讀它。聊天紀錄另外有每段對話的往來狀況
   monthly/*.md     逐月的完整文字，給 Claude 從頭讀到尾
   messages.jsonl   逐則原文，用來核對引用的句子
+寫檔前會遮蔽看起來像密碼和金鑰的字，但不保證全部抓到。
 後兩種是原文，聊天紀錄還包含對方說的話。只放在自己的電腦，不要上傳或轉寄。
 """
-import argparse, collections, csv, glob, json, os, re, statistics, sys
+import argparse, collections, csv, glob, hashlib, json, os, re, statistics, sys, unicodedata
 from datetime import datetime, timezone, timedelta
 
 TZ = timezone(timedelta(hours=8))  # 台灣時間
@@ -31,7 +38,87 @@ DATE = re.compile(r'(?<!\d)(20\d\d)\s*[-/._年]\s*(1[0-2]|0?[1-9])\s*[-/._月]\s
 DATE8 = re.compile(r'(?<!\d)(20\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)')
 PROP = re.compile(r'^\s*(?:Date|Created|Created time|日期|建立時間|建立日期|date|created)\s*[:：]\s*(.+)$', re.M)
 MON = {m: i + 1 for i, m in enumerate('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split())}
-rows, seen, warn, titles = [], set(), [], set()
+DATE6 = re.compile(r'(?<![0-9A-Za-z.])(\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?![0-9A-Za-z])')      # 261024
+DATE4 = re.compile(r'(?<=[_\-－\s(（])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?![0-9A-Za-z])')               # v0.3_1203
+VER = re.compile(r'(?<![A-Za-z0-9])[vV]\d+(?:[._]\d+(?!\d))*(?![A-Za-z0-9])')
+TEXT, DATA = ('.md', '.txt'), ('.json', '.csv')
+CONVERT = ('.docx', '.doc', '.pdf', '.pages', '.rtf', '.odt', '.pptx', '.key', '.xlsx', '.numbers', '.gdoc', '.gsheet', '.gslides', '.html', '.htm')
+KEYS = re.compile(r'\b(?:sk-[\w-]{16,}|ntn_\w{16,}|secret_\w{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}'
+                  r'|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,})|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)', re.S)
+PASS = re.compile(r'((?:密碼|密码|帳號|帐号|金鑰|驗證碼|救援碼|password|passwd|passcode|pwd|(?<![a-z])pw|(?<![a-z])account|username|api[ _-]?key|access[ _-]?token|secret)[*_`]*\s*(?:是|為|[:：=])[*_`\s]*)([\x21-\x7b\x7d\x7e]{4,})', re.I)
+PASS2 = re.compile(r'((?:密碼|密码|password|passwd|pwd)[ \t]*)((?=[\x21-\x7b\x7d\x7e]*\d)[\x21-\x7b\x7d\x7e]{6,})', re.I)
+PASS3 = re.compile(r'([\w.+-]+@[\w-]+\.[\w.-]+[ \t]*[/,，、|｜:：]?\s*)((?=[\x21-\x7b\x7d\x7e]*\d)(?=[\x21-\x7b\x7d\x7e]*[A-Za-z])[\x21-\x7b\x7d\x7e]{6,})')   # 信箱後面直接接密碼
+rows, seen, warn, titles, assumed = [], set(), [], set(), []
+
+
+def hide(s):
+    """遮蔽金鑰，和「密碼：」後面的字。回傳（新的文字，遮了幾處）。"""
+    s, a = KEYS.subn('［已遮蔽］', s)
+    s, b = PASS.subn(r'\1［已遮蔽］', s)
+    s, c = PASS2.subn(r'\1［已遮蔽］', s)
+    s, d = PASS3.subn(r'\1［已遮蔽］', s)
+    return s, a + b + c + d
+
+
+def name_date(rel, year):
+    """從檔名找日期。只有月日的，年份看資料夾名稱，沒有就用 --year。"""
+    n = os.path.splitext(os.path.basename(rel))[0]
+    d = find_date(n)
+    if d:
+        return d
+    try:
+        for m in DATE6.finditer(n):
+            if 2010 <= 2000 + int(m[1]) <= year + 1:
+                return datetime(2000 + int(m[1]), int(m[2]), int(m[3]), tzinfo=TZ)
+        m = DATE4.search(n)
+        if m:
+            y = re.findall(r'(?<!\d)(20\d\d)(?!\d)', os.path.dirname(rel))
+            d = datetime(int(y[-1]) if y else year, int(m[1]), int(m[2]), tzinfo=TZ)
+            if rel not in assumed: assumed.append(rel)
+            return d
+    except ValueError:
+        pass
+    return None
+
+
+def old_versions(files):
+    """同一份文件有三版以上（檔名有 v1、v0.2），中間的版本不算。"""
+    g = collections.defaultdict(list)
+    for f in files:
+        n = os.path.splitext(os.path.basename(f))[0]
+        v = VER.findall(n)
+        if v and f.lower().endswith(TEXT):
+            k = VER.sub('', n)
+            for x in (DATE, DATE8, DATE6, DATE4):
+                k = x.sub('', k)
+            g[re.sub(r'[\W_]+', '', k)].append(([int(x) for x in re.findall(r'\d+', v[-1])], f))
+    return {f for k, x in g.items() if k and len(x) > 2 for _, f in sorted(x)[1:-1]}
+
+
+def my_rows(path, rel, txt, a):
+    """會議進度表：只取第一欄是本人的列。內容完全一樣的列只算第一次。"""
+    d, own, n, me = name_date(rel, a.year) or find_date(txt[:200]), '', 0, {x.upper() for x in a.rows}
+    if not d:
+        return None
+    for l in txt.splitlines():
+        if not l.lstrip().startswith('|'):
+            own = ''
+            continue
+        c = [re.sub(r'\s+', ' ', re.sub(r'[*\\]', '', re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', x))).strip() for x in re.split(r'(?<!\\)\|', l.strip())[1:-1]]
+        if len(c) < 2 or set(''.join(c)) <= set(':- '):
+            continue
+        own = c[0] or own                      # 名字只寫在第一列，下面幾列空白
+        who = [x for x in re.split(r'[/、,，&＋+()（）\s]+', own.upper()) if x]
+        if not who or who[0] == 'TO' or not (me & set(who) or own.upper() in me) or not c[1]:
+            continue                           # 「To 某人」是交給他的，不是他負責的
+        n += 1
+        body = '｜'.join(x for x in c[1:] if x)
+        add(a.rows_label, d, body, ('r', re.sub(r'\s', '', body)), day=True)
+        items.add(re.sub(r'\s', '', c[1]))
+    return n
+
+
+items = set()
 
 
 def add(src, when, text, key, day=False, who='我', me=True, chat=None):
@@ -92,7 +179,9 @@ def gemini(items):
         add('Gemini', iso(x['time']), GEMINI.sub('', x['title']), ('m', x['time'], x['title']))
 
 
-def claude_code():
+def claude_code(project=None):
+    norm = lambda x: unicodedata.normalize('NFC', x or '')
+    ok = lambda x: not project or norm(project) in norm(x)
     n0 = len(rows)
     for f in glob.glob(os.path.expanduser('~/.claude/projects/*/*.jsonl')):
         for line in open(f, encoding='utf-8', errors='ignore'):
@@ -102,7 +191,7 @@ def claude_code():
                 d = json.loads(line)
             except ValueError:
                 continue
-            if d.get('type') != 'user' or not d.get('timestamp') or any(d.get(k) for k in ('isMeta', 'isSidechain', 'isCompactSummary')):
+            if d.get('type') != 'user' or not d.get('timestamp') or any(d.get(k) for k in ('isMeta', 'isSidechain', 'isCompactSummary')) or not ok(d.get('cwd')):
                 continue
             c = (d.get('message') or {}).get('content')
             if isinstance(c, list):
@@ -118,7 +207,7 @@ def claude_code():
             t, x = datetime.fromtimestamp(d['timestamp'] / 1000, TZ), d.get('display') or ''
         except (ValueError, KeyError, TypeError):
             continue
-        if t < first and x.strip() and not re.match(r'/\S+\s*$', x):
+        if t < first and ok(d.get('project')) and x.strip() and not re.match(r'/\S+\s*$', x):
             add('Claude Code', t, x, ('h', d['timestamp'], x))
 
 
@@ -262,7 +351,11 @@ def note(path, root, txt, a):
                 add(src, d, txt[e:nx[0]], ('n', path, s), day=True)
         return True
     p = PROP.search(txt[:1500])
-    d = find_date(os.path.basename(path)) or (p and find_date(p[1])) or (head[0][2] if head else None) or find_date(txt[:200])
+    pd, d = p and find_date(p[1]), name_date(rel, a.year)
+    if d and rel in assumed and pd and (pd.month, pd.day) == (d.month, d.day):
+        d = pd                                 # 檔名只有月日，內文有同一天的完整日期，年份以內文為準
+        assumed.remove(rel)
+    d = d or (p and find_date(p[1])) or (head[0][2] if head else None) or find_date(txt[:200])
     if d:
         add(src, d, txt, ('n', path), day=True)
         titles.add((clean(os.path.splitext(os.path.basename(path))[0]), d.date()))
@@ -291,20 +384,67 @@ def table(path, root, a):
     return n > 0
 
 
+def listing(files, rel, a, out):
+    """只看檔名和日期，不打開檔案。"""
+    os.makedirs(out, exist_ok=True)
+    L, tally = [], collections.Counter()
+    for f in files:
+        x = f.lower()
+        kind = '讀得到' if x.endswith(TEXT + DATA) else '要先轉成文字' if x.endswith(CONVERT) else None
+        if not kind or os.path.basename(f) in ('stats.json', 'recap.json', 'messages.jsonl', '檔案清單.txt'):
+            continue
+        d = name_date(rel(f), a.year)
+        L.append(f"{rel(f)}\t{d:%Y-%m-%d}\t{kind}" if d else f'{rel(f)}\t檔名沒有日期\t{kind}')
+        tally[rel(f).split(os.sep)[0] if os.sep in rel(f) else '（最外層）', kind] += 1
+    dst = os.path.join(out, '檔案清單.txt')
+    with open(dst, 'w', encoding='utf-8') as o:
+        o.write('# 不要讀的，把那一行刪掉。欄位：檔案、檔名裡的日期、讀不讀得到\n' + '\n'.join(L) + '\n')
+    for (k, kind), n in sorted(tally.items()):
+        print(f'{k}  {kind} {n} 個')
+    print(f'共 {len(L)} 個檔案，清單在 {dst}。還沒有打開任何檔案')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('root', nargs='?'); p.add_argument('--year', type=int, required=True); p.add_argument('--out', default='.')
     p.add_argument('--claude-code', action='store_true'); p.add_argument('--me', action='append', default=[])
     p.add_argument('--merge', action='append', default=[], metavar='舊名=新名')
     p.add_argument('--by', choices=['all', 'folder'], default='all'); p.add_argument('--label', default='日記')
+    p.add_argument('--list', action='store_true'); p.add_argument('--files'); p.add_argument('--project')
+    p.add_argument('--rows', action='append', default=[]); p.add_argument('--rows-label', default='會議紀錄'); p.add_argument('--versions', choices=['ends', 'all'], default='ends')
     a = p.parse_args()
-    nodate = []
+    if a.project and not a.claude_code:
+        p.error('--project 要和 --claude-code 一起用')
+    if (a.list or a.files) and not a.root:
+        p.error('--list 和 --files 要先給資料夾')
+    nodate, norow, same = [], [], {}
     out = os.path.realpath(a.out)
     files = sorted(glob.glob(os.path.join(glob.escape(a.root), '**', '*'), recursive=True), key=lambda f: (f.lower().endswith('.csv'), f)) if a.root else []
     files = [f for f in files if not (os.path.realpath(f) + os.sep).startswith(os.path.join(out, 'monthly') + os.sep)
              and not (f.endswith('.csv') and f[:-4] + '_all.csv' in files)]   # Notion 會同時給一份 _all，只讀那份
     acts = {os.path.dirname(f) for f in files if os.path.basename(f) == 'MyActivity.json'}
     files = [f for f in files if os.path.dirname(f) not in acts or os.path.basename(f) == 'MyActivity.json']  # 同一夾的其他檔是你傳給 Gemini 的附件
+    files = [f for f in files if os.path.isfile(f)]
+    rel = lambda f: os.path.relpath(f, a.root)
+    if a.list:
+        return listing(files, rel, a, out)
+    if a.files:
+        want = {unicodedata.normalize('NFC', l.split('\t')[0].strip()) for l in open(a.files, encoding='utf-8-sig') if l.strip() and not l.startswith('#')}
+        have = {unicodedata.normalize('NFC', rel(f)): f for f in files}
+        lost = sorted(want - set(have))
+        if lost:
+            warn.append(f'清單裡有 {len(lost)} 個檔案找不到，例如：{lost[:5]}')
+        files = [f for f in files if unicodedata.normalize('NFC', rel(f)) in want]
+    unread = [rel(f) for f in files if f.lower().endswith(CONVERT)]
+    if unread:
+        k = collections.Counter(os.path.splitext(f)[1].lower() for f in unread)
+        warn.append(f'{len(unread)} 個檔案這支程式讀不到，沒有算進去：{dict(k)}。要用的先轉成 .md 或 .txt，例如：{unread[:5]}')
+    if a.versions == 'ends':
+        skip = old_versions(files)
+        files = [f for f in files if f not in skip]
+        if skip:
+            warn.append(f'同一份文件有三版以上的，只留第一版和最新版，略過 {len(skip)} 份中間版本。全部都要算就加 --versions all')
+    twin = ai = 0
     for f in files:
         ext = os.path.splitext(f)[1].lower()
         if not os.path.isfile(f) or os.path.basename(f) in ('stats.json', 'recap.json', 'messages.jsonl'):
@@ -316,6 +456,8 @@ def main():
                     meta(f, d, a.me); continue
                 if not isinstance(d, list) or not d or not isinstance(d[0], dict):
                     continue
+                if a.project:
+                    ai += 1; continue
                 if 'title' in d[0] and 'time' in d[0]:
                     gemini(d)
                 else:
@@ -328,6 +470,12 @@ def main():
                     line_chat(f, x, a.me)
                 elif ext == '.txt' and whatsapp(f, x, a.me):
                     pass
+                elif a.rows and re.search(r'會議|meeting', os.path.join(os.path.basename(os.path.abspath(a.root)), rel(f)), re.I):
+                    n = my_rows(f, rel(f), x, a)
+                    if n is None: nodate.append(rel(f))
+                    elif not n: norow.append(rel(f))
+                elif x.strip() and same.setdefault(hashlib.sha1(re.sub(r'\s', '', x).encode()).hexdigest(), f) != f and len(x.strip()) >= 50:
+                    twin += 1
                 elif x.strip() and not note(f, a.root, x, a):
                     nodate.append(os.path.relpath(f, a.root))
             elif ext == '.csv' and not table(f, a.root, a):
@@ -335,9 +483,17 @@ def main():
         except (ValueError, OSError, KeyError) as e:
             warn.append(f'讀不到 {f}：{type(e).__name__}')
     if a.claude_code:
-        claude_code()
+        claude_code(a.project)
+    if twin:
+        warn.append(f'{twin} 個檔案和別的檔案內容完全一樣，只算一次')
+    if ai:
+        warn.append(f'{ai} 個 AI 對話匯出檔沒有讀，因為分不出哪些屬於「{a.project}」')
+    if norow:
+        warn.append(f'{len(norow)} 份會議紀錄裡找不到 {"、".join(a.rows)} 的列，沒有算進去。可能是早期格式不同，不要直接當成沒做事。例如：{norow[:5]}')
+    if assumed:
+        warn.append(f'{len(assumed)} 個檔名只有月日，年份是推的，請看一下對不對，例如：{assumed[:5]}')
     if nodate:
-        warn.append(f'{len(nodate)} 個檔案找不到日期，沒有算進去，例如：{nodate[:5]}')
+        warn.append(f'{len(nodate)} 個檔案找不到日期，沒有算進去。例如（後面是檔案修改日，只能參考）：' + '、'.join(f"{x}（{datetime.fromtimestamp(os.path.getmtime(os.path.join(a.root, x)), TZ):%Y-%m-%d}）" for x in nodate[:5]))
     for x in a.merge:
         old, new = x.split('=', 1)
         for r in rows:
@@ -345,6 +501,12 @@ def main():
     for r in rows:
         if r['chat'] and r['text'].endswith('"') and r['text'].count('"') % 2: r['text'] = r['text'][:-1]
     R = sorted((r for r in rows if r['t'].year == a.year), key=lambda r: r['t'])
+    hid = collections.Counter()
+    for r in R:
+        r['text'], n = hide(r['text'])
+        if n: hid[f"{r['src']} {r['t']:%m/%d}"] += n
+    if hid:
+        warn.append(f'遮蔽了 {sum(hid.values())} 處像帳號、密碼或金鑰的字，在：{"、".join(list(hid)[:12])}。原始檔沒有動。還在用的請本人去換掉')
     if not R:
         print('\n'.join('注意：' + w for w in warn)); sys.exit(f'{a.year} 年沒有找到任何紀錄')
     os.makedirs(out, exist_ok=True)
@@ -382,6 +544,8 @@ def main():
                  tag=f'{max(mo, key=mo.get)} 月最多', first=x[0]['t'].strftime('%m/%d'), last=x[-1]['t'].strftime('%m/%d'), chars=sum(len(r['text']) for r in x))
         S.append(q)
         print(f"\n{src} {q['total']} 筆，{q['first']} 到 {q['last']}\n每月   {q['monthly']}\n0-23 點 {'只有日期，沒有時間' if q['date_only'] else q['hourly']}")
+    if a.rows:
+        print(f'\n會議紀錄裡不重複的項目名稱：{len(items)} 個（上面的筆數是有更新的列，兩個數字意思不同）')
     days = collections.Counter(r['t'].date() for r in R)
     ds, best, run = sorted(days), 1, 1
     for u, v in zip(ds, ds[1:]):
